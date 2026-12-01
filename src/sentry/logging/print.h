@@ -12,12 +12,26 @@ using namespace godot;
 
 namespace sentry::logging {
 
+// Messages are logged before SentrySDK's constructor returns and after its destructor ran, and in a run where the SDK
+// never starts, such as a headless editor save. Options do not exist then, so only errors are printed.
+inline bool should_print(sentry::Level p_level, const Ref<SentryOptions> &p_options) {
+	if (p_options.is_null()) {
+		return p_level >= sentry::LEVEL_ERROR;
+	}
+	if (!p_options->is_debug_enabled() && p_level < sentry::LEVEL_ERROR) {
+		return false;
+	}
+	return p_options->get_diagnostic_level() <= p_level;
+}
+
+inline bool should_print(sentry::Level p_level) {
+	const SentrySDK *sdk = SentrySDK::get_singleton();
+	return should_print(p_level, sdk ? sdk->get_options() : Ref<SentryOptions>());
+}
+
 template <typename... Args>
 void print_no_logger(sentry::Level p_level, const Variant &p_arg1, const Args &...p_args) {
-	if (!SENTRY_OPTIONS()->is_debug_enabled() && p_level < sentry::LEVEL_ERROR) {
-		return;
-	}
-	if (SENTRY_OPTIONS()->get_diagnostic_level() > p_level) {
+	if (!should_print(p_level)) {
 		return;
 	}
 
@@ -59,10 +73,7 @@ void print(sentry::Level p_level, const Variant &p_arg1, const Args &...p_args) 
 		return;
 	}
 
-	if (!SENTRY_OPTIONS()->is_debug_enabled() && p_level < sentry::LEVEL_ERROR) {
-		return;
-	}
-	if (SENTRY_OPTIONS()->get_diagnostic_level() > p_level) {
+	if (!should_print(p_level)) {
 		return;
 	}
 

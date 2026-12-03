@@ -10,10 +10,14 @@
 using namespace godot;
 using namespace sentry;
 
+namespace sentry {
+
 class ScopesTestAccess {
 public:
 	static void set_shutting_down(bool p_value) { SentrySDK::ThreadScopes::shutting_down.store(p_value); }
 };
+
+} // namespace sentry
 
 namespace {
 

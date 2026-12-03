@@ -115,6 +115,8 @@ TEST_SUITE("[.NET] Options interop") {
 			const HashSet<String> not_crossed = {
 				// Only affects the JavaScript SDK on Web.
 				"trace_lifecycle",
+				// Consent is held by the native layer only, and no managed code reads it.
+				"require_user_consent",
 				// Deprecated no-ops.
 				"enable_logs", "enable_metrics",
 				// Deprecated aliases for the properties above.

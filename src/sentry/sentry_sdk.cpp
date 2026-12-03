@@ -117,7 +117,8 @@ namespace sentry {
 
 SentrySDK *SentrySDK::singleton = nullptr;
 
-thread_local List<Ref<SentryScope>> SentrySDK::current_scopes;
+std::atomic<bool> SentrySDK::ThreadScopes::shutting_down = false;
+thread_local SentrySDK::ThreadScopes SentrySDK::current_scopes;
 
 SafeNumeric<uint32_t> SentrySDK::scopes_epoch;
 thread_local uint32_t SentrySDK::local_scopes_epoch = 0;
@@ -140,32 +141,32 @@ void SentrySDK::destroy_singleton() {
 
 void SentrySDK::_invalidate_scopes() {
 	scopes_epoch.increment();
-	current_scopes.clear();
+	current_scopes->clear();
 }
 
 Ref<SentryScope> SentrySDK::get_current_scope() const {
 	uint32_t epoch = scopes_epoch.get();
 	if (unlikely(local_scopes_epoch != epoch)) {
-		current_scopes.clear();
+		current_scopes->clear();
 		local_scopes_epoch = epoch;
 	}
 
-	if (current_scopes.is_empty()) {
-		current_scopes.push_back(Ref<SentryScope>(memnew(SentryScope)));
+	if (current_scopes->is_empty()) {
+		current_scopes->push_back(Ref<SentryScope>(memnew(SentryScope)));
 	}
 
-	return current_scopes.back()->get();
+	return current_scopes->back()->get();
 }
 
 Ref<SentryScope> SentrySDK::_fork_scope(const Ref<SentryScope> &p_source) {
 	constexpr int SCOPE_DEPTH_WARNING_THRESHOLD = 64;
-	if (unlikely(current_scopes.size() >= SCOPE_DEPTH_WARNING_THRESHOLD)) {
+	if (unlikely(current_scopes->size() >= SCOPE_DEPTH_WARNING_THRESHOLD)) {
 		WARN_PRINT_ONCE("Sentry: Scope stack is growing unusually deep. This may indicate that spans are not being ended, or that with_scope() calls are nesting without bound.");
 	}
 	Ref<SentryScope> forked = likely(p_source.is_valid() && p_source->is_owner_thread())
 			? p_source->clone()
 			: get_current_scope()->clone();
-	current_scopes.push_back(forked);
+	current_scopes->push_back(forked);
 	return forked;
 }
 
@@ -621,6 +622,7 @@ void SentrySDK::_auto_initialize() {
 }
 
 void SentrySDK::_on_engine_shutdown() {
+	ThreadScopes::shutting_down.store(true);
 	close();
 	sentry::dotnet::release_bindings();
 	// Workaround for https://github.com/getsentry/sentry-godot/issues/797
@@ -697,6 +699,7 @@ void SentrySDK::_notification(int p_what) {
 			sentry::engine_lifecycle::remove_shutdown_callback(
 					callable_mp(this, &SentrySDK::_on_engine_shutdown));
 			// Fallback in case _on_engine_shutdown() did not run.
+			ThreadScopes::shutting_down.store(true);
 			_teardown_integrations();
 			_invalidate_scopes();
 		} break;

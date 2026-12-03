@@ -18,6 +18,7 @@
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/templates/local_vector.hpp>
 #include <godot_cpp/templates/safe_refcount.hpp>
+#include <atomic>
 #include <memory>
 
 using namespace godot;
@@ -50,6 +51,7 @@ public:
 private:
 #ifdef TESTS_ENABLED
 	friend class IntegrationTestAccess;
+	friend class ScopesTestAccess;
 #endif
 
 	static SentrySDK *singleton;
@@ -58,7 +60,27 @@ private:
 	// but each thread's lazily-created root scope lives until the thread exits or
 	// the SDK is reinitialized/closed. init() and close() bump a global epoch so
 	// threads can detect and discard stale scope stacks on next access.
-	static thread_local List<Ref<SentryScope>> current_scopes;
+	//
+	// A worker thread's list is destroyed by the C runtime at process exit, after the extension
+	// is gone, and unreferencing a SentryScope then crashes. Once shutdown starts, a thread's
+	// list is leaked instead of destroyed.
+	struct ThreadScopes {
+		static std::atomic<bool> shutting_down;
+		List<Ref<SentryScope>> *list = nullptr;
+
+		List<Ref<SentryScope>> *operator->() {
+			if (!list) {
+				list = memnew(List<Ref<SentryScope>>);
+			}
+			return list;
+		}
+		~ThreadScopes() {
+			if (list && !shutting_down.load()) {
+				memdelete(list);
+			}
+		}
+	};
+	static thread_local ThreadScopes current_scopes;
 	static SafeNumeric<uint32_t> scopes_epoch;
 	static thread_local uint32_t local_scopes_epoch;
 
@@ -94,7 +116,7 @@ private:
 	Ref<SentryScope> _fork_scope(const Ref<SentryScope> &p_source);
 
 	// Removes the scope from the current thread's scope stack.
-	_FORCE_INLINE_ void _pop_scope(const Ref<SentryScope> &p_scope) { current_scopes.erase(p_scope); }
+	_FORCE_INLINE_ void _pop_scope(const Ref<SentryScope> &p_scope) { current_scopes->erase(p_scope); }
 
 protected:
 	static void _bind_methods();

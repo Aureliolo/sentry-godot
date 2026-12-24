@@ -134,6 +134,15 @@ The .NET layer auto-generates a passthrough delegation from `Sentry.Godot.Sentry
 dotnet build src/sentry/dotnet/managed/Sentry.Godot/Sentry.Godot.csproj /p:EmitCompilerGeneratedFiles=true /p:CompilerGeneratedFilesOutputPath=/tmp/gen
 ```
 
+## This fork's desktop releases
+
+Both are built from the release's tag with `debug_symbols=yes`.
+
+- Windows x86_64: Visual Studio's MSVC, linked with lld-link.
+- Linux x86_64: `scripts/build-linux.sh`, which uses zig against glibc 2.31 with a static libc++. It takes libcurl and zlib from the player's system. Run it from a fresh clone under a neutral path such as `/var/tmp`, since source paths reach the binaries.
+
+`scripts/package-desktop.py <version>` then packs both builds into the release's two zips.
+
 ## Project Structure
 
 - `src/` -- Godot extension source code
